@@ -221,6 +221,11 @@ try {
     if ($conflict.StatusCode -ne 409) {
         throw "Expected HTTP 409 for a duplicate OCM player name; received $($conflict.StatusCode)."
     }
+    $uidBLiteral = $uidB.Replace("'", "''")
+    $conflictAccountCount = (& psql @psqlArgs -t -A -v ON_ERROR_STOP=1 -c "SELECT COUNT(*) FROM fantasy_world_accounts WHERE firebase_uid = '$uidBLiteral';").Trim()
+    if ($LASTEXITCODE -ne 0 -or $conflictAccountCount -ne "0") {
+        throw "Failed provisioning transaction left an orphan OCM account mapping."
+    }
 
     Write-Host "Test 5/5: invalid HMAC signature is rejected..."
     $unauthorizedCharacter = $baseCharacter.Clone()
@@ -231,8 +236,13 @@ try {
     if ($unauthorized.StatusCode -ne 401) {
         throw "Expected HTTP 401 for an invalid HMAC signature; received $($unauthorized.StatusCode)."
     }
+    $uidCLiteral = $uidC.Replace("'", "''")
+    $unauthorizedAccountCount = (& psql @psqlArgs -t -A -v ON_ERROR_STOP=1 -c "SELECT COUNT(*) FROM fantasy_world_accounts WHERE firebase_uid = '$uidCLiteral';").Trim()
+    if ($LASTEXITCODE -ne 0 -or $unauthorizedAccountCount -ne "0") {
+        throw "An invalid HMAC request created an OCM account mapping."
+    }
 
-    Write-Host "PASS: OCM provisioning, idempotency, account reuse, duplicate-name protection and HMAC rejection."
+    Write-Host "PASS: OCM provisioning, idempotency, account reuse, transaction rollback, duplicate-name protection and HMAC rejection."
 }
 finally {
     if ($apiProcess -and -not $apiProcess.HasExited) {
