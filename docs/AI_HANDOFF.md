@@ -1,3 +1,10 @@
+
+
+## 2026-12-05 — Schema audit correction
+
+- Inspected `NeoContext.OnModelCreating`, `PlayerEntityConfiguration`, and `AccountEntityConfiguration`. The OCM model explicitly maps the tables as singular `player` and `account` (then snake_case naming is applied); corrected the integration SQL joins/FKs from plural table names to singular canonical names.
+- Removed the unused `NeoServer.Data` ProjectReference from the isolated API project. API only requires Npgsql and should not load/compile the full legacy server data stack.
+- Fantasy World PR #119 CI and Social Emulator Integration were reported failed on the current PR head. Workflow log retrieval returned a GitHub artifact 404, so exact failing step is not verified. Do not merge until CI is rerun and green.
 # OpenCoreMMO — AI Handoff
 
 ## Current integration context
