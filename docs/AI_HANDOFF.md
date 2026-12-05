@@ -96,3 +96,11 @@ Still required before enabling the API: .NET 10 restore/build, and PostgreSQL in
 - It cleans up generated test player/account records in its `finally` block.
 - The script requires the pre-existing OCM schema and seeded world id 1. It does not test Firebase Admin/Node BFF ownership checks; those remain a separate Firebase Emulator end-to-end gate.
 - Added a Windows GitHub Actions PowerShell parser check. Runtime execution against PostgreSQL still requires a disposable database.
+
+
+## Phase 2 verification harness merge — 2026-12-05
+
+- PR #4 merged into `develop`: `11d8642d6569451549d9ae3c499a44fb250c8508`.
+- Added `scripts/test-fantasy-world-provisioning.ps1`: guarded disposable-database migrations, .NET restore/build, local API startup, first create, retry idempotency, second-character account reuse, duplicate-name transaction rollback and invalid-HMAC rejection.
+- Added Windows PowerShell syntax validation to the OCM workflow.
+- Runtime smoke test not yet executed; no PostgreSQL server or .NET 10 SDK is available in this execution environment.
