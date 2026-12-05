@@ -41,7 +41,7 @@ The operator must ensure each `ocm_player_id` belongs to `ocm_account_id`. The e
 For GET requests, calculate:
 
 ```text
-canonical = METHOD + "\n" + PATH_AND_QUERY + "\n" + UNIX_TIMESTAMP + "\n" + NONCE + "\n" + lowercase_hex(SHA256(empty_body))
+canonical = METHOD + "\n" + the escaped path plus query string (URL pathname + search) + "\n" + UNIX_TIMESTAMP + "\n" + NONCE + "\n" + lowercase_hex(SHA256(empty_body))
 signature = lowercase_hex(HMAC_SHA256(secret, UTF8(canonical)))
 ```
 
