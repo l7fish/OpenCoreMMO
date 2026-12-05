@@ -29,3 +29,11 @@
 - Fixed `001_identity_links.sql` to reference `accounts(id)` rather than `account(id)`; the player FK remains `player(id)`.
 - Updated the integration API setup document to explain the actual EF mapping.
 - No database was connected and no DDL was applied. .NET restore/build and PostgreSQL integration tests remain unrun because the current execution environment has no .NET SDK or PostgreSQL test instance.
+
+
+## 2026-12-05 — Phase 2 OCM account/player provisioning
+
+- Implemented signed POST endpoint and HMAC body verification.
+- Added transaction-safe idempotent provisioning for account/player and Firebase identity link.
+- Added SQL migration 002 and profile metadata columns.
+- No build/test/database execution in this environment. Production database remains untouched.
