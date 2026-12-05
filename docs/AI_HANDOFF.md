@@ -1,0 +1,67 @@
+
+
+## 2026-12-05 — Schema audit correction
+
+- Inspected `NeoContext.OnModelCreating`, `PlayerEntityConfiguration`, and `AccountEntityConfiguration`. The OCM model explicitly maps the tables as singular `player` and `account` (then snake_case naming is applied); corrected the integration SQL joins/FKs from plural table names to singular canonical names.
+- Removed the unused `NeoServer.Data` ProjectReference from the isolated API project. API only requires Npgsql and should not load/compile the full legacy server data stack.
+- Fantasy World PR #119 CI and Social Emulator Integration were reported failed on the current PR head. Workflow log retrieval returned a GitHub artifact 404, so exact failing step is not verified. Do not merge until CI is rerun and green.
+# OpenCoreMMO — AI Handoff
+
+## Current integration context
+
+The repository is the user's fork of OpenCoreMMO and is designated as the authoritative MMORPG game core for Fantasy World.
+
+- Upstream: https://github.com/OpenCoreMMO/OpenCoreMMO
+- Fork: https://github.com/l7fish/OpenCoreMMO
+- Integration architecture documentation: `docs/FANTASY_WORLD_INTEGRATION.md`
+- Private API implementation PR: https://github.com/l7fish/OpenCoreMMO/pull/2
+- Current implementation branch: `feat/fantasy-world-integration-api`
+- Base branch: `develop`
+
+## Phase 1 implementation status
+
+- Added a separate .NET 10 ASP.NET Core project at `src/FantasyWorld.Integration.Api`.
+- Added HMAC-SHA256 authentication for internal GET requests, 60-second timestamp tolerance, one-time nonce tracking and constant-time signature comparison.
+- Added read-only player projection endpoint:
+  `GET /internal/v1/players/{fantasyCharacterId}?firebaseUid={firebaseUid}`.
+- Added SQL schema script `src/FantasyWorld.Integration.Api/sql/001_identity_links.sql`.
+- Added setup documentation: `docs/FANTASY_WORLD_INTEGRATION_API.md`.
+
+## Security and ownership rules
+
+- Browser must never call this API directly.
+- Node BFF verifies Firebase ID token with Firebase Admin and derives UID from the verified token.
+- Node BFF calls this API using server-only HMAC secret; never expose secret to Vite/browser.
+- Mapping row links Firebase UID + Fantasy World Firestore character ID to OCM AccountId + PlayerId.
+- Projection query joins the mapped PlayerId and AccountId; no password fields are returned.
+- API is read-only; it cannot provision accounts or self-assign mappings.
+- Bind API to loopback/private interface and firewall it from public access.
+
+## Not yet implemented
+
+- No Firebase/OCM account provisioning or mapping workflow.
+- No automatic Firestore migration.
+- No Node worldPresence replacement.
+- No movement, combat, inventory, quest or progression command bridge.
+- No production PostgreSQL provisioning or database cutover.
+- No .NET restore/build/test has been run in this environment.
+
+## Next tasks
+
+1. Run .NET 10 restore/build and fix any compile/runtime issues.
+2. Verify PostgreSQL schema/table names against a real OCM database and apply the identity-link SQL.
+3. Provision one test OCM Account/Player and create a manually audited identity link.
+4. Configure the Fantasy World Node BFF HMAC client and call the read-only projection endpoint.
+5. Compare the OCM projection with the matching Firestore test character.
+6. Only after successful parity checks, design account/player provisioning and authoritative movement/combat command APIs.
+
+## Important compatibility
+
+OpenCoreMMO is a Tibia 8.60 TCP server. Ports 7171/7172 are legacy game protocol ports and are not browser endpoints. Fantasy World remains React + Node/Socket.IO; the browser communicates only with its BFF.
+
+
+## Database naming verification correction (2026-12-05)
+
+The EF model naming rule was verified from `NeoContext.OnModelCreating` and `StringExtensions`: all model table names have the `Entity` suffix removed and are converted to snake_case; every property column is also converted to snake_case. `PlayerEntityConfiguration` explicitly starts from `Player`, resulting in `player`. `AccountEntity` has no explicit `ToTable`; its `Accounts` DbSet convention name is normalized to `accounts`. The identity-link DDL therefore references `accounts(id)` and `player(id)`. The previous handoff note claiming a possible PascalCase mismatch was incorrect and is superseded by this verified mapping.
+
+Still required before enabling the API: .NET 10 restore/build, and PostgreSQL integration verification against a disposable database created from the actual OCM schema. Do not apply the identity-link DDL to production as a test.
