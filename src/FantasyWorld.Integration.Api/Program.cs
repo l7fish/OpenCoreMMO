@@ -109,7 +109,7 @@ app.MapGet("/internal/v1/players/{fantasyCharacterId}", async Task<IResult> (
                p.level, p.experience, p.vocation, p.look_type, p.gender,
                p.pos_x, p.pos_y, p.pos_z, p.online
         FROM fantasy_world_identity_links AS link
-        INNER JOIN players AS p
+        INNER JOIN player AS p
           ON p.id = link.ocm_player_id
          AND p.account_id = link.ocm_account_id
         WHERE link.firebase_uid = $1
