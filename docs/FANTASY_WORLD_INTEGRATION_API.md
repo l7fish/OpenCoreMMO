@@ -22,26 +22,22 @@ Set these environment variables on the private API process:
 
 Before enabling the API, an administrator must provision the identity links after verifying ownership and creating the OCM account/player. The API creates no accounts and cannot self-assign a Firebase UID to an arbitrary OCM player.
 
-```sql
-CREATE TABLE IF NOT EXISTS fantasy_world_identity_links (
-    firebase_uid varchar(128) NOT NULL,
-    fantasy_character_id varchar(128) NOT NULL,
-    ocm_account_id integer NOT NULL,
-    ocm_player_id integer NOT NULL,
-    created_at timestamptz NOT NULL DEFAULT now(),
-    PRIMARY KEY (firebase_uid, fantasy_character_id),
-    UNIQUE (ocm_player_id)
-);
+The current OpenCoreMMO EF model normalizes table and column names in `NeoContext.OnModelCreating`: it removes the `Entity` suffix and converts names to `snake_case`. `PlayerEntityConfiguration` explicitly names the player table `Player`, which is normalized to `player`. `AccountEntity` uses the `Accounts` DbSet name as its EF table convention, which is normalized to `accounts`. Its primary key and `PlayerEntity.AccountId` are therefore `id` and `account_id` respectively.
+
+Apply the checked-in SQL file against the same PostgreSQL database used by OpenCoreMMO:
+
+```powershell
+psql "$env:OCM_POSTGRESQL_CONNECTION_STRING" -v ON_ERROR_STOP=1 -f src/FantasyWorld.Integration.Api/sql/001_identity_links.sql
 ```
 
-The operator must ensure each `ocm_player_id` belongs to `ocm_account_id`. The endpoint repeats this ownership constraint in its join. Do not insert a mapping based only on browser-provided data.
+The SQL creates foreign keys to `accounts(id)` and `player(id)`. The endpoint additionally joins `player.account_id` to `ocm_account_id`, so a link cannot project a player from a different account. Do not insert a mapping based only on browser-provided data. Verify the live schema before applying DDL; never apply it to a production database as part of an application startup.
 
 ## Request signing
 
 For GET requests, calculate:
 
 ```text
-canonical = METHOD + "\n" + the escaped path plus query string (URL pathname + search) + "\n" + UNIX_TIMESTAMP + "\n" + NONCE + "\n" + lowercase_hex(SHA256(empty_body))
+canonical = METHOD + "\\n" + the escaped path plus query string (URL pathname + search) + "\\n" + UNIX_TIMESTAMP + "\\n" + NONCE + "\\n" + lowercase_hex(SHA256(empty_body))
 signature = lowercase_hex(HMAC_SHA256(secret, UTF8(canonical)))
 ```
 
