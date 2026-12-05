@@ -26,12 +26,14 @@ Apply the identity-link and account-map SQL files before enabling provisioning. 
 
 The current OpenCoreMMO EF model normalizes table and column names in `NeoContext.OnModelCreating`: it removes the `Entity` suffix and converts names to `snake_case`. `PlayerEntityConfiguration` explicitly names the player table `Player`, which is normalized to `player`. `AccountEntity` uses the `Accounts` DbSet name as its EF table convention, which is normalized to `accounts`. Its primary key and `PlayerEntity.AccountId` are therefore `id` and `account_id` respectively.
 
-Apply the checked-in SQL file against the same PostgreSQL database used by OpenCoreMMO:
+The .NET API uses an Npgsql connection string (`Host=...;Port=...;Database=...;Username=...;Password=...`), which is not directly interchangeable with a libpq `psql` connection string. Use the checked-in PowerShell smoke-test script; it parses the Npgsql string, applies both migrations, builds and starts the API, tests provisioning, and removes its test accounts/players afterward:
 
 ```powershell
-psql "$env:OCM_POSTGRESQL_CONNECTION_STRING" -v ON_ERROR_STOP=1 -f src/FantasyWorld.Integration.Api/sql/001_identity_links.sql
-psql "$env:OCM_POSTGRESQL_CONNECTION_STRING" -v ON_ERROR_STOP=1 -f src/FantasyWorld.Integration.Api/sql/002_firebase_account_mapping.sql
+$env:OCM_POSTGRESQL_CONNECTION_STRING = "Host=127.0.0.1;Port=5432;Database=fantasy_world_test;Username=postgres;Password=your-test-password"
+.\scripts\test-fantasy-world-provisioning.ps1
 ```
+
+The script refuses database names that do not contain `test` or `dev`. Run it only against a disposable database that already has the OpenCoreMMO core schema and seeded `worlds.id = 1`. It does not modify production data.
 
 The SQL creates foreign keys to `accounts(id)` and `player(id)`. The endpoint additionally joins `player.account_id` to `ocm_account_id`, so a link cannot project a player from a different account. Do not insert a mapping based only on browser-provided data. Verify the live schema before applying DDL; never apply it to a production database as part of an application startup.
 
@@ -80,3 +82,16 @@ The Node BFF calls `POST /internal/v1/players/link` with the Firebase UID, Fires
 - Initial OCM level and experience are copied from the Firestore character. Six Fantasy World attributes and unspent points are preserved as JSON/metadata on the link.
 
 Do not enable the POST endpoint until both SQL files have been applied to a disposable PostgreSQL database and account/player creation, duplicate retries, name collisions, and transaction rollback have been tested.
+
+
+## Disposable PostgreSQL smoke test
+
+`scripts/test-fantasy-world-provisioning.ps1` verifies:
+
+1. First signed request creates an OCM account and player.
+2. Repeating the same Firebase UID + character ID returns the existing player.
+3. A second character under the same Firebase UID reuses the same OCM account.
+4. A different Firebase UID cannot claim a globally duplicated OCM player name.
+5. A modified HMAC signature is rejected with HTTP 401.
+
+The script applies migrations 001 and 002, restores/builds the .NET 10 API, starts it on loopback port 7181, and cleans up the test player/account rows. It does not exercise the Node BFF or Firebase Admin ownership check; those require the Fantasy World Node test/build and a later Firebase Emulator end-to-end test.

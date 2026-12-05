@@ -46,3 +46,13 @@
 - Fantasy World PR #127 merged into `main`: `c9cbe32af3f33e79088211e8d097c1f18e85818d`; it adds the authenticated BFF endpoint and character-selection link action.
 - GitHub Actions did not produce a usable build/test result for this change: no OCM workflow run was returned, and Fantasy World jobs repeatedly failed before creating any steps.
 - No PostgreSQL DDL was applied and no real OCM account/player was created. Do not enable provisioning against live player data before disposable PostgreSQL verification and .NET/PNPM builds.
+
+
+## Phase 2 disposable PostgreSQL verification harness
+
+- Added `scripts/test-fantasy-world-provisioning.ps1` on the follow-up test branch.
+- The script accepts the API's Npgsql connection string, but deliberately refuses databases whose name does not contain `test` or `dev`.
+- It applies migrations 001/002, restores/builds the .NET 10 API, starts it on loopback, and exercises first create, retry idempotency, second character account reuse, global name collision, and invalid HMAC rejection.
+- It cleans up generated test player/account records in its `finally` block.
+- The script requires the pre-existing OCM schema and seeded world id 1. It does not test Firebase Admin/Node BFF ownership checks; those remain a separate Firebase Emulator end-to-end gate.
+- Added a Windows GitHub Actions PowerShell parser check. Runtime execution against PostgreSQL still requires a disposable database.

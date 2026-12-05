@@ -21,6 +21,26 @@ jobs:
         run: dotnet restore src/FantasyWorld.Integration.Api/FantasyWorld.Integration.Api.csproj
       - name: Build integration API
         run: dotnet build src/FantasyWorld.Integration.Api/FantasyWorld.Integration.Api.csproj --configuration Release --no-restore
+  provisioning-script:
+    name: PowerShell provisioning smoke-test syntax
+    runs-on: windows-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+      - name: Parse smoke-test script
+        shell: pwsh
+        run: |
+          $tokens = $null
+          $errors = $null
+          [System.Management.Automation.Language.Parser]::ParseFile(
+            "scripts/test-fantasy-world-provisioning.ps1",
+            [ref]$tokens,
+            [ref]$errors
+          ) | Out-Null
+          if ($errors.Count -gt 0) {
+            $errors | ForEach-Object { Write-Error $_.Message }
+            exit 1
+          }
   workflow:
     uses: ./.github/workflows/_workflow.yaml
     secrets:
