@@ -57,7 +57,7 @@ dotnet restore src/FantasyWorld.Integration.Api
 dotnet build src/FantasyWorld.Integration.Api --configuration Release
 ```
 
-This project references the existing `NeoServer.Data` project to share the canonical OpenCoreMMO entity/data model, but its first endpoint uses a narrow parameterized SQL projection to avoid exposing EF entities or account credentials.
+The API is an isolated ASP.NET Core process and reads the existing OpenCoreMMO PostgreSQL schema through a narrow parameterized SQL projection. It does not load the legacy Tibia TCP listeners or expose EF entities/account credentials.
 
 ## Next milestones
 
