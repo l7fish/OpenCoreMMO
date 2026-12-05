@@ -19,3 +19,13 @@
 - Corrected integration player query to join `player`, and identity mapping foreign keys to `account(id)` and `player(id)`.
 - Removed unused `NeoServer.Data` project reference from standalone Integration API project to isolate it from the full legacy runtime.
 - Fantasy World PR #119's CI and Social Emulator Integration checks were failed on observed head SHA; workflow log endpoint returned BlobNotFound 404, exact failing step unknown. Re-run checks before merge.
+
+
+## 2026-12-05 — Corrected EF table-name verification
+
+- Re-read `NeoContext.OnModelCreating`, `StringExtensions.ToSnakeCase`, `PlayerEntityConfiguration`, `AccountEntityConfiguration`, and both entity classes.
+- Corrected the previous entry: `AccountEntity` has no explicit `ToTable`; EF uses the `Accounts` DbSet name, then OCM normalizes it to `accounts`. `PlayerEntityConfiguration` maps `Player`, normalized to `player`.
+- Confirmed `PlayerEntity.Experience` exists and the global convention maps it to `experience`.
+- Fixed `001_identity_links.sql` to reference `accounts(id)` rather than `account(id)`; the player FK remains `player(id)`.
+- Updated the integration API setup document to explain the actual EF mapping.
+- No database was connected and no DDL was applied. .NET restore/build and PostgreSQL integration tests remain unrun because the current execution environment has no .NET SDK or PostgreSQL test instance.
