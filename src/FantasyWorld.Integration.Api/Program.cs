@@ -41,8 +41,7 @@ app.Use(async (context, next) =>
 
     if (!long.TryParse(timestamp, out var unixSeconds)
         || string.IsNullOrWhiteSpace(nonce) || nonce.Length is < 16 or > 128
-        || signature.Length != 64
-        || !DateTimeOffset.TryParse("1970-01-01T00:00:00Z", out _))
+        || signature.Length != 64)
     {
         context.Response.StatusCode = StatusCodes.Status401Unauthorized;
         return;
@@ -53,20 +52,6 @@ app.Use(async (context, next) =>
     {
         context.Response.StatusCode = StatusCodes.Status401Unauthorized;
         return;
-    }
-
-    var nonceKey = $"{timestamp}:{nonce}";
-    if (!usedNonces.TryAdd(nonceKey, DateTimeOffset.UtcNow))
-    {
-        context.Response.StatusCode = StatusCodes.Status401Unauthorized;
-        return;
-    }
-
-    if (usedNonces.Count > 10_000)
-    {
-        var cutoff = DateTimeOffset.UtcNow.AddMinutes(-2);
-        foreach (var item in usedNonces)
-            if (item.Value < cutoff) usedNonces.TryRemove(item.Key, out _);
     }
 
     var canonical = string.Join("\n",
@@ -90,10 +75,24 @@ app.Use(async (context, next) =>
         return;
     }
 
+    var nonceKey = $"{timestamp}:{nonce}";
+    if (!usedNonces.TryAdd(nonceKey, DateTimeOffset.UtcNow))
+    {
+        context.Response.StatusCode = StatusCodes.Status401Unauthorized;
+        return;
+    }
+
+    if (usedNonces.Count > 10_000)
+    {
+        var cutoff = DateTimeOffset.UtcNow.AddMinutes(-2);
+        foreach (var item in usedNonces)
+            if (item.Value < cutoff) usedNonces.TryRemove(item.Key, out _);
+    }
+
     await next();
 });
 
-app.MapGet("/internal/v1/players/{fantasyCharacterId}", async (
+app.MapGet("/internal/v1/players/{fantasyCharacterId}", async Task<IResult> (
     string fantasyCharacterId,
     string firebaseUid,
     CancellationToken cancellationToken) =>
