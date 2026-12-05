@@ -4,7 +4,6 @@ using System.Text;
 using System.Text.Json;
 using System.Text.RegularExpressions;
 using Npgsql;
-using NpgsqlTypes;
 
 var builder = WebApplication.CreateBuilder(args);
 var connectionString = Environment.GetEnvironmentVariable("OCM_POSTGRESQL_CONNECTION_STRING")
@@ -112,7 +111,7 @@ app.Use(async (context, next) =>
     await next();
 });
 
-app.MapPost("/internal/v1/players/link", async (LinkPlayerRequest request, CancellationToken cancellationToken) =>
+app.MapPost("/internal/v1/players/link", async Task<IResult> (LinkPlayerRequest request, CancellationToken cancellationToken) =>
 {
     if (string.IsNullOrWhiteSpace(request.FirebaseUid) || request.FirebaseUid.Length > 128
         || string.IsNullOrWhiteSpace(request.FantasyCharacterId) || request.FantasyCharacterId.Length > 128
