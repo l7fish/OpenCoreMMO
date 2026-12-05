@@ -11,3 +11,11 @@
 - No OCM runtime gameplay code or legacy login handler was changed.
 - No identity links or player data have been created/migrated.
 - No .NET build/test was run; Windows/.NET 10 validation is required before merge.
+
+
+## 2026-12-05 — OCM database schema verification and correction
+
+- Inspected OCM `NeoContext.OnModelCreating`, `PlayerEntityConfiguration`, `AccountEntityConfiguration`, and `StringExtensions`. Confirmed explicit table mappings `Player` and `Account`, normalized by model convention to PostgreSQL tables `player` and `account`; properties are snake_case.
+- Corrected integration player query to join `player`, and identity mapping foreign keys to `account(id)` and `player(id)`.
+- Removed unused `NeoServer.Data` project reference from standalone Integration API project to isolate it from the full legacy runtime.
+- Fantasy World PR #119's CI and Social Emulator Integration checks were failed on observed head SHA; workflow log endpoint returned BlobNotFound 404, exact failing step unknown. Re-run checks before merge.
