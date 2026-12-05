@@ -37,3 +37,12 @@
 - Added transaction-safe idempotent provisioning for account/player and Firebase identity link.
 - Added SQL migration 002 and profile metadata columns.
 - No build/test/database execution in this environment. Production database remains untouched.
+
+
+## Phase 2 merge confirmation — 2026-12-05
+
+- OpenCoreMMO PR #3 merged into `develop`: `e3743c201ce6df44414974f86da4b3633d64ec6d`.
+- The merged API adds signed POST `/internal/v1/players/link`, exact-body HMAC verification, 16 KiB body cap, per-Firebase-UID advisory transaction locking, idempotent account/player provisioning and SQL migration 002.
+- Fantasy World PR #127 merged into `main`: `c9cbe32af3f33e79088211e8d097c1f18e85818d`; it adds the authenticated BFF endpoint and character-selection link action.
+- GitHub Actions did not produce a usable build/test result for this change: no OCM workflow run was returned, and Fantasy World jobs repeatedly failed before creating any steps.
+- No PostgreSQL DDL was applied and no real OCM account/player was created. Do not enable provisioning against live player data before disposable PostgreSQL verification and .NET/PNPM builds.
