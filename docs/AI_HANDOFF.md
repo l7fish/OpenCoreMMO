@@ -65,3 +65,15 @@ OpenCoreMMO is a Tibia 8.60 TCP server. Ports 7171/7172 are legacy game protocol
 The EF model naming rule was verified from `NeoContext.OnModelCreating` and `StringExtensions`: all model table names have the `Entity` suffix removed and are converted to snake_case; every property column is also converted to snake_case. `PlayerEntityConfiguration` explicitly starts from `Player`, resulting in `player`. `AccountEntity` has no explicit `ToTable`; its `Accounts` DbSet convention name is normalized to `accounts`. The identity-link DDL therefore references `accounts(id)` and `player(id)`. The previous handoff note claiming a possible PascalCase mismatch was incorrect and is superseded by this verified mapping.
 
 Still required before enabling the API: .NET 10 restore/build, and PostgreSQL integration verification against a disposable database created from the actual OCM schema. Do not apply the identity-link DDL to production as a test.
+
+
+## 2026-12-05 — Phase 2 Firebase identity and OCM player provisioning
+
+- Added signed POST `/internal/v1/players/link` to the private integration API.
+- HMAC now signs the exact request-body SHA-256 hash for GET/POST. Middleware caps request bodies at 16 KiB and keeps timestamp, nonce replay and constant-time signature checks.
+- Provisioning creates one OCM account per Firebase UID and one OCM player per Fantasy World character inside one PostgreSQL transaction.
+- Added advisory transaction lock per Firebase UID and idempotent existing-link lookup.
+- Added migration 002 with `fantasy_world_accounts`, composite Firebase/account FK, and retained Fantasy World profile metadata on character links.
+- Generated OCM account credentials are random, service-only, never returned to the browser. OCM legacy account password remains a char(20) field; do not treat this credential as a human login password.
+- OCM vocation remains 0 until Phase 3 defines a correct Fantasy World-to-OCM class model. No database DDL was applied and no player data was changed.
+- .NET build and PostgreSQL integration tests remain required before deployment.
