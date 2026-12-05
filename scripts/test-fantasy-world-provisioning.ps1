@@ -33,17 +33,17 @@ function Get-ConnectionValue([string[]]$Names, [bool]$Required = $true) {
     return ""
 }
 
-$databaseName = Get-ConnectionValue @("Database", "Initial Catalog")
+$databaseName = Get-ConnectionValue -Names @("Database", "Initial Catalog")
 if ($databaseName -notmatch "(?i)(test|dev)") {
     throw "Refusing to run provisioning smoke tests against database '$databaseName'. Use a disposable database with 'test' or 'dev' in its name."
 }
 
-$dbHost = Get-ConnectionValue @("Host", "Server", "Data Source")
-$dbPort = Get-ConnectionValue @("Port") $false
+$dbHost = Get-ConnectionValue -Names @("Host", "Server", "Data Source")
+$dbPort = Get-ConnectionValue -Names @("Port") -Required $false
 if ([string]::IsNullOrWhiteSpace($dbPort)) { $dbPort = "5432" }
-$dbUser = Get-ConnectionValue @("Username", "User ID", "User")
-$dbPassword = Get-ConnectionValue @("Password") $false
-$sslMode = Get-ConnectionValue @("SSL Mode", "SslMode") $false
+$dbUser = Get-ConnectionValue -Names @("Username", "User ID", "User")
+$dbPassword = Get-ConnectionValue -Names @("Password") -Required $false
+$sslMode = Get-ConnectionValue -Names @("SSL Mode", "SslMode") -Required $false
 $psqlArgs = @("-h", $dbHost, "-p", $dbPort, "-U", $dbUser, "-d", $databaseName)
 
 $oldPgPassword = $env:PGPASSWORD
