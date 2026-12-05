@@ -47,8 +47,8 @@ app.Use(async (context, next) =>
         return;
     }
 
-    var requestTime = DateTimeOffset.FromUnixTimeSeconds(unixSeconds);
-    if (Math.Abs((DateTimeOffset.UtcNow - requestTime).TotalSeconds) > 60)
+    var now = DateTimeOffset.UtcNow.ToUnixTimeSeconds();
+    if (unixSeconds < now - 60 || unixSeconds > now + 60)
     {
         context.Response.StatusCode = StatusCodes.Status401Unauthorized;
         return;
@@ -56,7 +56,7 @@ app.Use(async (context, next) =>
 
     var canonical = string.Join("\n",
         context.Request.Method.ToUpperInvariant(),
-        context.Request.Path + context.Request.QueryString,
+        context.Request.Path.ToUriComponent() + context.Request.QueryString.ToUriComponent(),
         timestamp,
         nonce,
         emptyBodyHash);
