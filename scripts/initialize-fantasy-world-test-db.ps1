@@ -21,19 +21,21 @@ function Get-ConnectionValue {
         [string[]]$Names,
         [bool]$Required = $true
     )
-    # DbConnectionStringBuilder keys are case-insensitive, but PowerShell's
-    # collection adapter can expose key objects inconsistently across versions.
-    # Normalize the enumerated key names and retrieve using the original key.
-    foreach ($key in $Builder.Keys) {
-        $keyName = ([string]$key).Trim()
-        foreach ($name in $Names) {
-            if ($keyName -ieq $name.Trim()) {
-                return [string]$Builder[$key]
-            }
+
+    # Use the builder's own key lookup instead of enumerating .Keys.
+    # This avoids PowerShell 5.1 collection-adapter inconsistencies.
+    foreach ($name in $Names) {
+        $candidate = $name.Trim()
+        if ($Builder.ContainsKey($candidate)) {
+            return [string]$Builder.Item($candidate)
         }
     }
+
     if ($Required) {
-        throw ("Missing connection string field: " + ($Names -join " / "))
+        $available = @()
+        foreach ($key in $Builder.Keys) { $available += [string]$key }
+        throw ("Missing connection string field: " + ($Names -join " / ") +
+            ". Parsed keys: " + ($available -join ", "))
     }
     return ""
 }
