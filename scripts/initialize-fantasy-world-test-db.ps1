@@ -14,6 +14,12 @@ $smokeTest = Join-Path $repoRoot "scripts/test-fantasy-world-provisioning.ps1"
 $oldConnection = $env:OCM_POSTGRESQL_CONNECTION_STRING
 $oldPgPassword = $env:PGPASSWORD
 $oldSslMode = $env:PGSSLMODE
+$oldDbHost = $env:OCM_DB_HOST
+$oldDbPort = $env:OCM_DB_PORT
+$oldDbDatabase = $env:OCM_DB_DATABASE
+$oldDbUsername = $env:OCM_DB_USERNAME
+$oldDbPassword = $env:OCM_DB_PASSWORD
+$oldDbSslMode = $env:OCM_DB_SSL_MODE
 
 function Get-ConnectionValue {
     param(
@@ -130,6 +136,12 @@ try {
     if (!(Test-Path -LiteralPath $smokeTest)) { throw "Provisioning smoke test script is missing." }
 
     $env:OCM_POSTGRESQL_CONNECTION_STRING = $connectionString
+    $env:OCM_DB_HOST = $dbHost
+    $env:OCM_DB_PORT = $dbPort
+    $env:OCM_DB_DATABASE = $databaseName
+    $env:OCM_DB_USERNAME = $dbUser
+    $env:OCM_DB_PASSWORD = $dbPassword
+    $env:OCM_DB_SSL_MODE = $sslMode
     $env:PGPASSWORD = $dbPassword
     if ($sslMode) {
         $env:PGSSLMODE = switch -Regex ($sslMode) {
@@ -183,4 +195,10 @@ finally {
     if ($null -eq $oldConnection) { Remove-Item Env:OCM_POSTGRESQL_CONNECTION_STRING -ErrorAction SilentlyContinue } else { $env:OCM_POSTGRESQL_CONNECTION_STRING = $oldConnection }
     if ($null -eq $oldPgPassword) { Remove-Item Env:PGPASSWORD -ErrorAction SilentlyContinue } else { $env:PGPASSWORD = $oldPgPassword }
     if ($null -eq $oldSslMode) { Remove-Item Env:PGSSLMODE -ErrorAction SilentlyContinue } else { $env:PGSSLMODE = $oldSslMode }
+    if ($null -eq $oldDbHost) { Remove-Item Env:OCM_DB_HOST -ErrorAction SilentlyContinue } else { $env:OCM_DB_HOST = $oldDbHost }
+    if ($null -eq $oldDbPort) { Remove-Item Env:OCM_DB_PORT -ErrorAction SilentlyContinue } else { $env:OCM_DB_PORT = $oldDbPort }
+    if ($null -eq $oldDbDatabase) { Remove-Item Env:OCM_DB_DATABASE -ErrorAction SilentlyContinue } else { $env:OCM_DB_DATABASE = $oldDbDatabase }
+    if ($null -eq $oldDbUsername) { Remove-Item Env:OCM_DB_USERNAME -ErrorAction SilentlyContinue } else { $env:OCM_DB_USERNAME = $oldDbUsername }
+    if ($null -eq $oldDbPassword) { Remove-Item Env:OCM_DB_PASSWORD -ErrorAction SilentlyContinue } else { $env:OCM_DB_PASSWORD = $oldDbPassword }
+    if ($null -eq $oldDbSslMode) { Remove-Item Env:OCM_DB_SSL_MODE -ErrorAction SilentlyContinue } else { $env:OCM_DB_SSL_MODE = $oldDbSslMode }
 }
