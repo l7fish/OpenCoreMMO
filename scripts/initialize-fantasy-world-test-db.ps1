@@ -15,60 +15,78 @@ $oldConnection = $env:OCM_POSTGRESQL_CONNECTION_STRING
 $oldPgPassword = $env:PGPASSWORD
 $oldSslMode = $env:PGSSLMODE
 
-function Get-ConnectionValue([System.Data.Common.DbConnectionStringBuilder]$Builder, [string[]]$Names, [bool]$Required = $true) {
+function Get-ConnectionValue {
+    param(
+        [System.Data.Common.DbConnectionStringBuilder]$Builder,
+        [string[]]$Names,
+        [bool]$Required = $true
+    )
     foreach ($name in $Names) {
         foreach ($key in $Builder.Keys) {
-            if ([string]$key -ieq $name) { return [string]$Builder[$key] }
+            if ([string]$key -ieq $name) {
+                return [string]$Builder[$key]
+            }
         }
     }
-    if ($Required) { throw "連線字串缺少欄位：$($Names -join ' / ')" }
+    if ($Required) {
+        throw ("Missing connection string field: " + ($Names -join " / "))
+    }
     return ""
 }
 
 try {
     if (!(Test-Path -LiteralPath $EnvFile)) {
-        throw "找不到 Fantasy World .env：$EnvFile"
+        throw "Fantasy World .env file was not found."
     }
 
     $line = Get-Content -LiteralPath $EnvFile | Where-Object {
         $_ -match '^\s*OCM_POSTGRESQL_CONNECTION_STRING\s*='
     } | Select-Object -First 1
-    if (!$line) { throw ".env 中找不到 OCM_POSTGRESQL_CONNECTION_STRING。" }
+    if (!$line) {
+        throw "OCM_POSTGRESQL_CONNECTION_STRING was not found in .env."
+    }
 
     $connectionString = ($line -replace '^\s*OCM_POSTGRESQL_CONNECTION_STRING\s*=', '').Trim()
-    if (($connectionString.StartsWith('"') -and $connectionString.EndsWith('"')) -or
-        ($connectionString.StartsWith("'") -and $connectionString.EndsWith("'"))) {
-        $connectionString = $connectionString.Substring(1, $connectionString.Length - 2)
+    $connectionString = $connectionString.Trim([char[]]@([char]34, [char]39))
+    if ([string]::IsNullOrWhiteSpace($connectionString)) {
+        throw "The OCM PostgreSQL connection string is empty."
     }
-    if ([string]::IsNullOrWhiteSpace($connectionString)) { throw "OCM PostgreSQL 連線字串是空白。" }
 
     $builder = [System.Data.Common.DbConnectionStringBuilder]::new()
     $builder.ConnectionString = $connectionString
-    $databaseName = Get-ConnectionValue $builder @("Database", "Initial Catalog")
+
+    $databaseName = Get-ConnectionValue -Builder $builder -Names @("Database", "Initial Catalog")
     if ($databaseName -notmatch "(?i)(test|dev)") {
-        throw "安全停止：資料庫名稱 '$databaseName' 不含 test/dev。本修復工具只允許隔離測試資料庫。"
+        throw "Safety stop: database name must contain test or dev. No database changes were made."
     }
 
-    $dbHost = Get-ConnectionValue $builder @("Host", "Server", "Data Source")
-    $dbPort = Get-ConnectionValue $builder @("Port") $false
+    $dbHost = Get-ConnectionValue -Builder $builder -Names @("Host", "Server", "Data Source")
+    $dbPort = Get-ConnectionValue -Builder $builder -Names @("Port") -Required $false
     if ([string]::IsNullOrWhiteSpace($dbPort)) { $dbPort = "5432" }
-    $dbUser = Get-ConnectionValue $builder @("Username", "User ID", "User")
-    $dbPassword = Get-ConnectionValue $builder @("Password") $false
-    $sslMode = Get-ConnectionValue $builder @("SSL Mode", "SslMode") $false
+    $dbUser = Get-ConnectionValue -Builder $builder -Names @("Username", "User ID", "User")
+    $dbPassword = Get-ConnectionValue -Builder $builder -Names @("Password") -Required $false
+    $sslMode = Get-ConnectionValue -Builder $builder -Names @("SSL Mode", "SslMode") -Required $false
 
     $psqlCommand = Get-Command psql.exe -ErrorAction SilentlyContinue
     if ($psqlCommand) {
         $psql = $psqlCommand.Source
     } else {
         $psql = Get-ChildItem "C:\Program Files\PostgreSQL\*\bin\psql.exe" -ErrorAction SilentlyContinue |
-            Sort-Object { [version]($_.Directory.Parent.Name -replace '[^0-9.]', '') } -Descending |
             Select-Object -First 1 -ExpandProperty FullName
     }
-    if (!$psql) { throw "找不到 psql.exe。請確認 PostgreSQL Command Line Tools 已安裝。" }
+    if (!$psql) { throw "psql.exe was not found. Install PostgreSQL Command Line Tools." }
 
-    if (!(Get-Command dotnet -ErrorAction SilentlyContinue)) { throw "找不到 .NET SDK。" }
+    if (!(Get-Command dotnet -ErrorAction SilentlyContinue)) { throw ".NET SDK was not found." }
     $sdk = (& dotnet --version).Trim()
-    if ($LASTEXITCODE -ne 0 -or $sdk -notmatch '^10\.') { throw "需要 .NET 10 SDK，目前 dotnet --version：$sdk" }
+    if ($LASTEXITCODE -ne 0 -or $sdk -notmatch '^10\.') {
+        throw "The .NET 10 SDK is required."
+    }
+
+    if (!(Test-Path -LiteralPath $bootstrapProject)) { throw "Database bootstrap project is missing." }
+    if (!(Test-Path -LiteralPath $migration001) -or !(Test-Path -LiteralPath $migration002)) {
+        throw "One or more integration SQL migration files are missing."
+    }
+    if (!(Test-Path -LiteralPath $smokeTest)) { throw "Provisioning smoke test script is missing." }
 
     $env:OCM_POSTGRESQL_CONNECTION_STRING = $connectionString
     $env:PGPASSWORD = $dbPassword
@@ -84,45 +102,44 @@ try {
     }
 
     $psqlArgs = @("-X", "-h", $dbHost, "-p", $dbPort, "-U", $dbUser, "-d", $databaseName, "-v", "ON_ERROR_STOP=1")
-    Write-Host "正在確認隔離測試資料庫..."
+    Write-Host "Checking isolated test database..."
     & $psql @psqlArgs -c "SELECT current_database(), current_user;"
-    if ($LASTEXITCODE -ne 0) { throw "無法連線 PostgreSQL；尚未修改資料庫。" }
+    if ($LASTEXITCODE -ne 0) { throw "PostgreSQL connection failed. No database changes were made." }
 
     $tableCount = (& $psql @psqlArgs -t -A -c "SELECT COUNT(*) FROM information_schema.tables WHERE table_schema = 'public' AND table_type = 'BASE TABLE';").Trim()
-    if ($LASTEXITCODE -ne 0) { throw "無法讀取資料庫結構；尚未修改資料庫。" }
+    if ($LASTEXITCODE -ne 0) { throw "Could not inspect database schema." }
 
     if ($tableCount -eq "0") {
-        Write-Host "資料庫是空的，使用 OpenCoreMMO 原生 EF Core NeoContext 建立完整 schema 與 id=1 world seed..."
+        Write-Host "Empty database detected. Creating schema from the native OpenCoreMMO EF Core model..."
         & dotnet run --project $bootstrapProject --configuration Release
-        if ($LASTEXITCODE -ne 0) { throw "OCM 原生 schema 初始化失敗；停止後續 migration。" }
+        if ($LASTEXITCODE -ne 0) { throw "Native OCM schema initialization failed. Migrations were not run." }
     } else {
         $requiredTables = (& $psql @psqlArgs -t -A -c "SELECT COUNT(*) FROM information_schema.tables WHERE table_schema = 'public' AND table_name IN ('accounts','player','worlds');").Trim()
         if ($LASTEXITCODE -ne 0 -or $requiredTables -ne "3") {
-            throw "安全停止：資料庫已有資料表但缺少 OCM 核心表。沒有執行 migration，也沒有刪改資料。"
+            throw "Safety stop: existing schema is incomplete. No migrations or schema changes were attempted."
         }
         $worldExists = (& $psql @psqlArgs -t -A -c "SELECT EXISTS (SELECT 1 FROM public.worlds WHERE id = 1);").Trim()
         if ($LASTEXITCODE -ne 0 -or $worldExists -ne "t") {
-            throw "安全停止：已有 OCM schema，但 worlds.id=1 不存在。沒有新增或修改資料。"
+            throw "Safety stop: worlds.id=1 is missing. No database changes were attempted."
         }
-        Write-Host "OCM 核心 schema 與 worlds.id=1 已存在，略過 schema 建立。"
+        Write-Host "OCM core tables and worlds.id=1 already exist. Skipping schema creation."
     }
 
-    Write-Host "套用 Fantasy World OCM identity migrations 001/002..."
+    Write-Host "Applying Fantasy World identity migrations 001 and 002..."
     & $psql @psqlArgs -f $migration001
-    if ($LASTEXITCODE -ne 0) { throw "Migration 001 失敗。" }
+    if ($LASTEXITCODE -ne 0) { throw "Migration 001 failed." }
     & $psql @psqlArgs -f $migration002
-    if ($LASTEXITCODE -ne 0) { throw "Migration 002 失敗。" }
+    if ($LASTEXITCODE -ne 0) { throw "Migration 002 failed." }
 
-    Write-Host "執行 OCM account/player provisioning、冪等性、共用帳號、重名 rollback 與 HMAC 驗證..."
+    Write-Host "Running account/player provisioning and HMAC smoke tests..."
     & $smokeTest -ConnectionString $connectionString -ApiUrl $SmokeTestApiUrl
-    if ($LASTEXITCODE -ne 0) { throw "OCM provisioning smoke test 失敗。" }
+    if ($LASTEXITCODE -ne 0) { throw "OCM provisioning smoke test failed." }
 
     Write-Host ""
-    Write-Host "完成：測試資料庫已具備 OCM 核心 schema、worlds.id=1 及 Fantasy World identity migrations。"
-    Write-Host "接著可啟動 OCM Integration API（7180）及 Fantasy World 服務。"
+    Write-Host "SUCCESS: test database schema, world seed, and identity migrations are ready."
 }
 finally {
-    $env:OCM_POSTGRESQL_CONNECTION_STRING = $oldConnection
-    $env:PGPASSWORD = $oldPgPassword
-    $env:PGSSLMODE = $oldSslMode
+    if ($null -eq $oldConnection) { Remove-Item Env:OCM_POSTGRESQL_CONNECTION_STRING -ErrorAction SilentlyContinue } else { $env:OCM_POSTGRESQL_CONNECTION_STRING = $oldConnection }
+    if ($null -eq $oldPgPassword) { Remove-Item Env:PGPASSWORD -ErrorAction SilentlyContinue } else { $env:PGPASSWORD = $oldPgPassword }
+    if ($null -eq $oldSslMode) { Remove-Item Env:PGSSLMODE -ErrorAction SilentlyContinue } else { $env:PGSSLMODE = $oldSslMode }
 }
