@@ -53,7 +53,33 @@ try {
     }
 
     $builder = [System.Data.Common.DbConnectionStringBuilder]::new()
-    $builder.ConnectionString = $connectionString
+
+    # Accept both Npgsql keyword strings and PostgreSQL URI forms.
+    if ($connectionString -match '^postgres(?:ql)?://') {
+        $pgUri = [System.Uri]::new($connectionString)
+        if ([string]::IsNullOrWhiteSpace($pgUri.Host)) { throw "PostgreSQL URI is missing a host." }
+        $pathDatabase = [System.Uri]::UnescapeDataString($pgUri.AbsolutePath.TrimStart('/'))
+        if ([string]::IsNullOrWhiteSpace($pathDatabase)) { throw "PostgreSQL URI is missing a database name." }
+
+        $builder["Host"] = $pgUri.Host
+        if ($pgUri.Port -gt 0) { $builder["Port"] = $pgUri.Port }
+        $builder["Database"] = $pathDatabase
+        if (-not [string]::IsNullOrWhiteSpace($pgUri.UserInfo)) {
+            $userInfo = $pgUri.UserInfo.Split(@(':'), 2)
+            $builder["Username"] = [System.Uri]::UnescapeDataString($userInfo[0])
+            if ($userInfo.Length -gt 1) { $builder["Password"] = [System.Uri]::UnescapeDataString($userInfo[1]) }
+        }
+        foreach ($pair in $pgUri.Query.TrimStart('?').Split('&')) {
+            if ([string]::IsNullOrWhiteSpace($pair)) { continue }
+            $parts = $pair.Split(@('='), 2)
+            $key = [System.Uri]::UnescapeDataString($parts[0])
+            $value = if ($parts.Length -gt 1) { [System.Uri]::UnescapeDataString($parts[1]) } else { "" }
+            if ($key -ieq "sslmode") { $builder["SSL Mode"] = $value }
+        }
+        $connectionString = $builder.ConnectionString
+    } else {
+        $builder.ConnectionString = $connectionString
+    }
 
     $databaseName = Get-ConnectionValue -Builder $builder -Names @("Database", "Initial Catalog")
     if ($databaseName -notmatch "(?i)(test|dev)") {
