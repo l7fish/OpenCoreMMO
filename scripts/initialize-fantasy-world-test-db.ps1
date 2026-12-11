@@ -17,7 +17,7 @@ $oldSslMode = $env:PGSSLMODE
 
 function Get-ConnectionValue {
     param(
-        [System.Data.Common.DbConnectionStringBuilder]$Builder,
+        [hashtable]$Builder,
         [string[]]$Names,
         [bool]$Required = $true
     )
@@ -27,7 +27,7 @@ function Get-ConnectionValue {
     foreach ($name in $Names) {
         $candidate = $name.Trim()
         if ($Builder.ContainsKey($candidate)) {
-            return [string]$Builder.Item($candidate)
+            return [string]$Builder[$candidate]
         }
     }
 
@@ -58,7 +58,9 @@ try {
         throw "The OCM PostgreSQL connection string is empty."
     }
 
-    $builder = [System.Data.Common.DbConnectionStringBuilder]::new()
+    # Parse into a plain hashtable. PowerShell 5.1 can adapt DbConnectionStringBuilder
+    # property assignment as a single ConnectionString key instead of parsing pairs.
+    $builder = @{}
 
     # Accept both Npgsql keyword strings and PostgreSQL URI forms.
     if ($connectionString -match '^postgres(?:ql)?://') {
@@ -82,9 +84,16 @@ try {
             $value = if ($parts.Length -gt 1) { [System.Uri]::UnescapeDataString($parts[1]) } else { "" }
             if ($key -ieq "sslmode") { $builder["SSL Mode"] = $value }
         }
-        $connectionString = $builder.ConnectionString
     } else {
-        $builder.ConnectionString = $connectionString
+        foreach ($segment in ($connectionString -split ';')) {
+            if ([string]::IsNullOrWhiteSpace($segment)) { continue }
+            $equalsAt = $segment.IndexOf('=')
+            if ($equalsAt -lt 1) { throw "Invalid PostgreSQL connection string segment (expected key=value)." }
+            $key = $segment.Substring(0, $equalsAt).Trim()
+            $value = $segment.Substring($equalsAt + 1).Trim()
+            $value = $value.Trim([char[]]@([char]34, [char]39))
+            $builder[$key] = $value
+        }
     }
 
     $databaseName = Get-ConnectionValue -Builder $builder -Names @("Database", "Initial Catalog")
