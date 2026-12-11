@@ -1,17 +1,37 @@
 using Microsoft.EntityFrameworkCore;
 using NeoServer.Data.Contexts;
 using Serilog;
-using System.Data.Common;
+using Npgsql;
 
-var connectionString = Environment.GetEnvironmentVariable("OCM_POSTGRESQL_CONNECTION_STRING");
-if (string.IsNullOrWhiteSpace(connectionString))
+var host = Environment.GetEnvironmentVariable("OCM_DB_HOST");
+var database = Environment.GetEnvironmentVariable("OCM_DB_DATABASE");
+var username = Environment.GetEnvironmentVariable("OCM_DB_USERNAME");
+var password = Environment.GetEnvironmentVariable("OCM_DB_PASSWORD");
+var portText = Environment.GetEnvironmentVariable("OCM_DB_PORT");
+if (string.IsNullOrWhiteSpace(host) || string.IsNullOrWhiteSpace(database)
+    || string.IsNullOrWhiteSpace(username) || string.IsNullOrWhiteSpace(portText)
+    || !int.TryParse(portText, out var port))
 {
-    Console.Error.WriteLine("OCM_POSTGRESQL_CONNECTION_STRING is required.");
+    Console.Error.WriteLine("Parsed OCM database connection fields are incomplete.");
     return 2;
 }
 
+// Assign values as properties so reserved characters in credentials are escaped
+// by Npgsql instead of being reinterpreted as connection-string delimiters.
+var connectionBuilder = new NpgsqlConnectionStringBuilder
+{
+    Host = host,
+    Port = port,
+    Database = database,
+    Username = username,
+    Password = password ?? string.Empty
+};
+var sslMode = Environment.GetEnvironmentVariable("OCM_DB_SSL_MODE");
+if (!string.IsNullOrWhiteSpace(sslMode))
+    connectionBuilder["SSL Mode"] = sslMode;
+
 var options = new DbContextOptionsBuilder<NeoContext>()
-    .UseNpgsql(connectionString)
+    .UseNpgsql(connectionBuilder.ConnectionString)
     .Options;
 
 await using var context = new NeoContext(options, Log.Logger);
