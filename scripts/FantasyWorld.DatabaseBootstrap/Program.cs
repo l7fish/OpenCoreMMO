@@ -1,6 +1,7 @@
 using Microsoft.EntityFrameworkCore;
 using NeoServer.Data.Contexts;
 using Serilog;
+using System.Data.Common;
 
 var connectionString = Environment.GetEnvironmentVariable("OCM_POSTGRESQL_CONNECTION_STRING");
 if (string.IsNullOrWhiteSpace(connectionString))
@@ -42,18 +43,31 @@ try
         return 4;
     }
 
-    var hasAccountTable = await context.Database.CanConnectAsync()
-        && await context.Accounts.AnyAsync();
-    var hasWorld = await context.Worlds.AnyAsync(world => world.Id == 1);
-    var hasPlayerTable = await context.Players.AnyAsync();
-
-    if (!hasAccountTable || !hasPlayerTable || !hasWorld)
+    await context.Database.OpenConnectionAsync();
+    await using var verify = context.Database.GetDbConnection().CreateCommand();
+    verify.CommandText = """
+        SELECT
+            (SELECT COUNT(*) FROM information_schema.tables
+             WHERE table_schema = 'public'
+               AND table_name IN ('accounts', 'player', 'worlds')) AS required_tables,
+            EXISTS (SELECT 1 FROM public.worlds WHERE id = 1) AS world_seed_exists;
+        """;
+    await using var reader = await verify.ExecuteReaderAsync();
+    if (!await reader.ReadAsync())
     {
-        Console.Error.WriteLine("OCM schema creation finished, but required account/player/world seed verification failed.");
+        Console.Error.WriteLine("Could not read schema verification result.");
         return 5;
     }
 
-    Console.WriteLine("PASS: OpenCoreMMO EF schema created and accounts/player/world id 1 verified.");
+    var requiredTables = reader.GetInt64(0);
+    var worldSeedExists = reader.GetBoolean(1);
+    if (requiredTables != 3 || !worldSeedExists)
+    {
+        Console.Error.WriteLine("OCM schema creation finished, but required tables or worlds.id=1 verification failed.");
+        return 5;
+    }
+
+    Console.WriteLine("PASS: OpenCoreMMO EF schema created; accounts/player/world tables and worlds.id=1 verified.");
     Console.WriteLine("The database was initialized only because its public schema was empty.");
     return 0;
 }
