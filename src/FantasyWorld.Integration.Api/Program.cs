@@ -8,6 +8,30 @@ using Npgsql;
 var builder = WebApplication.CreateBuilder(args);
 var connectionString = Environment.GetEnvironmentVariable("OCM_POSTGRESQL_CONNECTION_STRING")
     ?? builder.Configuration.GetConnectionString("OpenCoreMMO");
+
+// The test bootstrap supplies discrete fields so credentials containing reserved
+// connection-string characters are safely escaped by NpgsqlConnectionStringBuilder.
+var dbHost = Environment.GetEnvironmentVariable("OCM_DB_HOST");
+var dbDatabase = Environment.GetEnvironmentVariable("OCM_DB_DATABASE");
+var dbUsername = Environment.GetEnvironmentVariable("OCM_DB_USERNAME");
+var dbPassword = Environment.GetEnvironmentVariable("OCM_DB_PASSWORD");
+var dbPortText = Environment.GetEnvironmentVariable("OCM_DB_PORT");
+if (!string.IsNullOrWhiteSpace(dbHost) && !string.IsNullOrWhiteSpace(dbDatabase)
+    && !string.IsNullOrWhiteSpace(dbUsername) && int.TryParse(dbPortText, out var dbPort))
+{
+    var safeConnection = new NpgsqlConnectionStringBuilder
+    {
+        Host = dbHost,
+        Port = dbPort,
+        Database = dbDatabase,
+        Username = dbUsername,
+        Password = dbPassword ?? string.Empty
+    };
+    var dbSslMode = Environment.GetEnvironmentVariable("OCM_DB_SSL_MODE");
+    if (!string.IsNullOrWhiteSpace(dbSslMode))
+        safeConnection["SSL Mode"] = dbSslMode;
+    connectionString = safeConnection.ConnectionString;
+}
 var sharedSecret = Environment.GetEnvironmentVariable("FW_OCM_INTEGRATION_SECRET");
 
 if (string.IsNullOrWhiteSpace(connectionString))
