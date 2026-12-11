@@ -20,16 +20,25 @@ if (-not (Get-Command psql -ErrorAction SilentlyContinue)) {
     throw "psql is required and must be available on PATH."
 }
 
-$builder = [System.Data.Common.DbConnectionStringBuilder]::new()
-$builder.ConnectionString = $ConnectionString
+$builder = @{}
+foreach ($segment in ($ConnectionString -split ';')) {
+    if ([string]::IsNullOrWhiteSpace($segment)) { continue }
+    $equalsAt = $segment.IndexOf('=')
+    if ($equalsAt -lt 1) { throw "Invalid PostgreSQL connection string segment (expected key=value)." }
+    $key = $segment.Substring(0, $equalsAt).Trim()
+    $value = $segment.Substring($equalsAt + 1).Trim()
+    $value = $value.Trim([char[]]@([char]34, [char]39))
+    $builder[$key] = $value
+}
 
 function Get-ConnectionValue([string[]]$Names, [bool]$Required = $true) {
     foreach ($name in $Names) {
-        if ($builder.Contains($name)) {
-            return [string]$builder[$name]
+        $candidate = $name.Trim()
+        if ($builder.ContainsKey($candidate)) {
+            return [string]$builder[$candidate]
         }
     }
-    if ($Required) { throw "Connection string is missing: $($Names -join ' / ')" }
+    if ($Required) { throw "Connection string is missing: $($Names -join ' / '). Parsed keys: $($builder.Keys -join ', ')" }
     return ""
 }
 
@@ -49,6 +58,12 @@ $psqlArgs = @("-h", $dbHost, "-p", $dbPort, "-U", $dbUser, "-d", $databaseName)
 $oldPgPassword = $env:PGPASSWORD
 $oldSslMode = $env:PGSSLMODE
 $oldConnection = $env:OCM_POSTGRESQL_CONNECTION_STRING
+$oldDbHost = $env:OCM_DB_HOST
+$oldDbPort = $env:OCM_DB_PORT
+$oldDbDatabase = $env:OCM_DB_DATABASE
+$oldDbUsername = $env:OCM_DB_USERNAME
+$oldDbPassword = $env:OCM_DB_PASSWORD
+$oldDbSslMode = $env:OCM_DB_SSL_MODE
 $oldSecret = $env:FW_OCM_INTEGRATION_SECRET
 $oldUrls = $env:ASPNETCORE_URLS
 $apiProcess = $null
@@ -135,6 +150,12 @@ try {
 
     $secret = New-RandomHex 48
     $env:OCM_POSTGRESQL_CONNECTION_STRING = $ConnectionString
+    $env:OCM_DB_HOST = $dbHost
+    $env:OCM_DB_PORT = $dbPort
+    $env:OCM_DB_DATABASE = $databaseName
+    $env:OCM_DB_USERNAME = $dbUser
+    $env:OCM_DB_PASSWORD = $dbPassword
+    $env:OCM_DB_SSL_MODE = $sslMode
     $env:FW_OCM_INTEGRATION_SECRET = $secret
     $env:ASPNETCORE_URLS = $ApiUrl
     $stdout = Join-Path $env:TEMP "ocm-fw-provisioning-smoke.stdout.log"
@@ -276,6 +297,12 @@ WHERE id IN (
     $env:PGPASSWORD = $oldPgPassword
     $env:PGSSLMODE = $oldSslMode
     $env:OCM_POSTGRESQL_CONNECTION_STRING = $oldConnection
+    $env:OCM_DB_HOST = $oldDbHost
+    $env:OCM_DB_PORT = $oldDbPort
+    $env:OCM_DB_DATABASE = $oldDbDatabase
+    $env:OCM_DB_USERNAME = $oldDbUsername
+    $env:OCM_DB_PASSWORD = $oldDbPassword
+    $env:OCM_DB_SSL_MODE = $oldDbSslMode
     $env:FW_OCM_INTEGRATION_SECRET = $oldSecret
     $env:ASPNETCORE_URLS = $oldUrls
 }
