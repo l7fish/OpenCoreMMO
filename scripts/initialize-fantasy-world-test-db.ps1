@@ -21,9 +21,13 @@ function Get-ConnectionValue {
         [string[]]$Names,
         [bool]$Required = $true
     )
-    foreach ($name in $Names) {
-        foreach ($key in $Builder.Keys) {
-            if ([string]$key -ieq $name) {
+    # DbConnectionStringBuilder keys are case-insensitive, but PowerShell's
+    # collection adapter can expose key objects inconsistently across versions.
+    # Normalize the enumerated key names and retrieve using the original key.
+    foreach ($key in $Builder.Keys) {
+        $keyName = ([string]$key).Trim()
+        foreach ($name in $Names) {
+            if ($keyName -ieq $name.Trim()) {
                 return [string]$Builder[$key]
             }
         }
