@@ -16,20 +16,36 @@ if ([string]::IsNullOrWhiteSpace($ConnectionString)) {
 if (-not (Get-Command dotnet -ErrorAction SilentlyContinue)) {
     throw ".NET SDK 10 is required."
 }
-if (-not (Get-Command psql -ErrorAction SilentlyContinue)) {
-    throw "psql is required and must be available on PATH."
+$psqlCommand = Get-Command psql.exe -ErrorAction SilentlyContinue
+if ($psqlCommand) {
+    $psql = $psqlCommand.Source
+} else {
+    $psql = Get-ChildItem "C:\Program Files\PostgreSQL\*\bin\psql.exe" -ErrorAction SilentlyContinue |
+        Select-Object -First 1 -ExpandProperty FullName
+}
+if (-not $psql -or -not (Test-Path -LiteralPath $psql)) {
+    throw "psql.exe was not found. Install PostgreSQL Command Line Tools or add its bin directory to PATH."
 }
 
-$builder = [System.Data.Common.DbConnectionStringBuilder]::new()
-$builder.ConnectionString = $ConnectionString
+$builder = @{}
+foreach ($segment in ($ConnectionString -split ';')) {
+    if ([string]::IsNullOrWhiteSpace($segment)) { continue }
+    $equalsAt = $segment.IndexOf('=')
+    if ($equalsAt -lt 1) { throw "Invalid PostgreSQL connection string segment (expected key=value)." }
+    $key = $segment.Substring(0, $equalsAt).Trim()
+    $value = $segment.Substring($equalsAt + 1).Trim()
+    $value = $value.Trim([char[]]@([char]34, [char]39))
+    $builder[$key] = $value
+}
 
 function Get-ConnectionValue([string[]]$Names, [bool]$Required = $true) {
     foreach ($name in $Names) {
-        if ($builder.Contains($name)) {
-            return [string]$builder[$name]
+        $candidate = $name.Trim()
+        if ($builder.ContainsKey($candidate)) {
+            return [string]$builder[$candidate]
         }
     }
-    if ($Required) { throw "Connection string is missing: $($Names -join ' / ')" }
+    if ($Required) { throw "Connection string is missing: $($Names -join ' / '). Parsed keys: $($builder.Keys -join ', ')" }
     return ""
 }
 
@@ -49,6 +65,12 @@ $psqlArgs = @("-h", $dbHost, "-p", $dbPort, "-U", $dbUser, "-d", $databaseName)
 $oldPgPassword = $env:PGPASSWORD
 $oldSslMode = $env:PGSSLMODE
 $oldConnection = $env:OCM_POSTGRESQL_CONNECTION_STRING
+$oldDbHost = $env:OCM_DB_HOST
+$oldDbPort = $env:OCM_DB_PORT
+$oldDbDatabase = $env:OCM_DB_DATABASE
+$oldDbUsername = $env:OCM_DB_USERNAME
+$oldDbPassword = $env:OCM_DB_PASSWORD
+$oldDbSslMode = $env:OCM_DB_SSL_MODE
 $oldSecret = $env:FW_OCM_INTEGRATION_SECRET
 $oldUrls = $env:ASPNETCORE_URLS
 $apiProcess = $null
@@ -122,9 +144,9 @@ try {
     }
 
     Write-Host "Applying integration schema to disposable database '$databaseName'..."
-    & psql @psqlArgs -v ON_ERROR_STOP=1 -f $migration001
+    & $psql @psqlArgs -v ON_ERROR_STOP=1 -f $migration001
     if ($LASTEXITCODE -ne 0) { throw "Migration 001 failed." }
-    & psql @psqlArgs -v ON_ERROR_STOP=1 -f $migration002
+    & $psql @psqlArgs -v ON_ERROR_STOP=1 -f $migration002
     if ($LASTEXITCODE -ne 0) { throw "Migration 002 failed." }
 
     Write-Host "Restoring and building the .NET 10 integration API..."
@@ -135,6 +157,12 @@ try {
 
     $secret = New-RandomHex 48
     $env:OCM_POSTGRESQL_CONNECTION_STRING = $ConnectionString
+    $env:OCM_DB_HOST = $dbHost
+    $env:OCM_DB_PORT = $dbPort
+    $env:OCM_DB_DATABASE = $databaseName
+    $env:OCM_DB_USERNAME = $dbUser
+    $env:OCM_DB_PASSWORD = $dbPassword
+    $env:OCM_DB_SSL_MODE = $sslMode
     $env:FW_OCM_INTEGRATION_SECRET = $secret
     $env:ASPNETCORE_URLS = $ApiUrl
     $stdout = Join-Path $env:TEMP "ocm-fw-provisioning-smoke.stdout.log"
@@ -205,9 +233,9 @@ try {
     }
 
     $uidLiteral = $uidA.Replace("'", "''")
-    $accountCount = (& psql @psqlArgs -t -A -v ON_ERROR_STOP=1 -c "SELECT COUNT(*) FROM fantasy_world_accounts WHERE firebase_uid = '$uidLiteral';").Trim()
-    $linkCount = (& psql @psqlArgs -t -A -v ON_ERROR_STOP=1 -c "SELECT COUNT(*) FROM fantasy_world_identity_links WHERE firebase_uid = '$uidLiteral';").Trim()
-    $accountIds = (& psql @psqlArgs -t -A -v ON_ERROR_STOP=1 -c "SELECT COUNT(DISTINCT ocm_account_id) FROM fantasy_world_identity_links WHERE firebase_uid = '$uidLiteral';").Trim()
+    $accountCount = (& $psql @psqlArgs -t -A -v ON_ERROR_STOP=1 -c "SELECT COUNT(*) FROM fantasy_world_accounts WHERE firebase_uid = '$uidLiteral';").Trim()
+    $linkCount = (& $psql @psqlArgs -t -A -v ON_ERROR_STOP=1 -c "SELECT COUNT(*) FROM fantasy_world_identity_links WHERE firebase_uid = '$uidLiteral';").Trim()
+    $accountIds = (& $psql @psqlArgs -t -A -v ON_ERROR_STOP=1 -c "SELECT COUNT(DISTINCT ocm_account_id) FROM fantasy_world_identity_links WHERE firebase_uid = '$uidLiteral';").Trim()
     if ($LASTEXITCODE -ne 0 -or $accountCount -ne "1" -or $linkCount -ne "2" -or $accountIds -ne "1") {
         throw "One-Firebase-UID-to-one-OCM-account constraint was not satisfied."
     }
@@ -222,7 +250,7 @@ try {
         throw "Expected HTTP 409 for a duplicate OCM player name; received $($conflict.StatusCode)."
     }
     $uidBLiteral = $uidB.Replace("'", "''")
-    $conflictAccountCount = (& psql @psqlArgs -t -A -v ON_ERROR_STOP=1 -c "SELECT COUNT(*) FROM fantasy_world_accounts WHERE firebase_uid = '$uidBLiteral';").Trim()
+    $conflictAccountCount = (& $psql @psqlArgs -t -A -v ON_ERROR_STOP=1 -c "SELECT COUNT(*) FROM fantasy_world_accounts WHERE firebase_uid = '$uidBLiteral';").Trim()
     if ($LASTEXITCODE -ne 0 -or $conflictAccountCount -ne "0") {
         throw "Failed provisioning transaction left an orphan OCM account mapping."
     }
@@ -237,7 +265,7 @@ try {
         throw "Expected HTTP 401 for an invalid HMAC signature; received $($unauthorized.StatusCode)."
     }
     $uidCLiteral = $uidC.Replace("'", "''")
-    $unauthorizedAccountCount = (& psql @psqlArgs -t -A -v ON_ERROR_STOP=1 -c "SELECT COUNT(*) FROM fantasy_world_accounts WHERE firebase_uid = '$uidCLiteral';").Trim()
+    $unauthorizedAccountCount = (& $psql @psqlArgs -t -A -v ON_ERROR_STOP=1 -c "SELECT COUNT(*) FROM fantasy_world_accounts WHERE firebase_uid = '$uidCLiteral';").Trim()
     if ($LASTEXITCODE -ne 0 -or $unauthorizedAccountCount -ne "0") {
         throw "An invalid HMAC request created an OCM account mapping."
     }
@@ -249,7 +277,7 @@ finally {
         Stop-Process -Id $apiProcess.Id -Force -ErrorAction SilentlyContinue
     }
 
-    if ($testUids.Count -gt 0 -and (Get-Command psql -ErrorAction SilentlyContinue)) {
+    if ($testUids.Count -gt 0 -and $psql -and (Test-Path -LiteralPath $psql)) {
         try {
             $uidList = ($testUids | ForEach-Object { "'" + $_.Replace("'", "''") + "'" }) -join ","
             $cleanupSql = @"
@@ -266,7 +294,7 @@ WHERE id IN (
     WHERE firebase_uid IN ($uidList)
 );
 "@
-            & psql @psqlArgs -v ON_ERROR_STOP=1 -c $cleanupSql
+            & $psql @psqlArgs -v ON_ERROR_STOP=1 -c $cleanupSql
             if ($LASTEXITCODE -ne 0) { Write-Warning "Smoke-test cleanup failed; remove rows for Firebase UIDs: $($testUids -join ', ')" }
         } catch {
             Write-Warning "Smoke-test cleanup failed; remove rows for Firebase UIDs: $($testUids -join ', ')"
@@ -276,6 +304,12 @@ WHERE id IN (
     $env:PGPASSWORD = $oldPgPassword
     $env:PGSSLMODE = $oldSslMode
     $env:OCM_POSTGRESQL_CONNECTION_STRING = $oldConnection
+    $env:OCM_DB_HOST = $oldDbHost
+    $env:OCM_DB_PORT = $oldDbPort
+    $env:OCM_DB_DATABASE = $oldDbDatabase
+    $env:OCM_DB_USERNAME = $oldDbUsername
+    $env:OCM_DB_PASSWORD = $oldDbPassword
+    $env:OCM_DB_SSL_MODE = $oldDbSslMode
     $env:FW_OCM_INTEGRATION_SECRET = $oldSecret
     $env:ASPNETCORE_URLS = $oldUrls
 }
