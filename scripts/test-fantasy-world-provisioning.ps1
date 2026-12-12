@@ -146,7 +146,7 @@ try {
     Write-Host "Applying integration schema to disposable database '$databaseName'..."
     & $psql @psqlArgs -v ON_ERROR_STOP=1 -f $migration001
     if ($LASTEXITCODE -ne 0) { throw "Migration 001 failed." }
-    & psql @psqlArgs -v ON_ERROR_STOP=1 -f $migration002
+    & $psql @psqlArgs -v ON_ERROR_STOP=1 -f $migration002
     if ($LASTEXITCODE -ne 0) { throw "Migration 002 failed." }
 
     Write-Host "Restoring and building the .NET 10 integration API..."
@@ -233,9 +233,9 @@ try {
     }
 
     $uidLiteral = $uidA.Replace("'", "''")
-    $accountCount = (& psql @psqlArgs -t -A -v ON_ERROR_STOP=1 -c "SELECT COUNT(*) FROM fantasy_world_accounts WHERE firebase_uid = '$uidLiteral';").Trim()
-    $linkCount = (& psql @psqlArgs -t -A -v ON_ERROR_STOP=1 -c "SELECT COUNT(*) FROM fantasy_world_identity_links WHERE firebase_uid = '$uidLiteral';").Trim()
-    $accountIds = (& psql @psqlArgs -t -A -v ON_ERROR_STOP=1 -c "SELECT COUNT(DISTINCT ocm_account_id) FROM fantasy_world_identity_links WHERE firebase_uid = '$uidLiteral';").Trim()
+    $accountCount = (& $psql @psqlArgs -t -A -v ON_ERROR_STOP=1 -c "SELECT COUNT(*) FROM fantasy_world_accounts WHERE firebase_uid = '$uidLiteral';").Trim()
+    $linkCount = (& $psql @psqlArgs -t -A -v ON_ERROR_STOP=1 -c "SELECT COUNT(*) FROM fantasy_world_identity_links WHERE firebase_uid = '$uidLiteral';").Trim()
+    $accountIds = (& $psql @psqlArgs -t -A -v ON_ERROR_STOP=1 -c "SELECT COUNT(DISTINCT ocm_account_id) FROM fantasy_world_identity_links WHERE firebase_uid = '$uidLiteral';").Trim()
     if ($LASTEXITCODE -ne 0 -or $accountCount -ne "1" -or $linkCount -ne "2" -or $accountIds -ne "1") {
         throw "One-Firebase-UID-to-one-OCM-account constraint was not satisfied."
     }
@@ -250,7 +250,7 @@ try {
         throw "Expected HTTP 409 for a duplicate OCM player name; received $($conflict.StatusCode)."
     }
     $uidBLiteral = $uidB.Replace("'", "''")
-    $conflictAccountCount = (& psql @psqlArgs -t -A -v ON_ERROR_STOP=1 -c "SELECT COUNT(*) FROM fantasy_world_accounts WHERE firebase_uid = '$uidBLiteral';").Trim()
+    $conflictAccountCount = (& $psql @psqlArgs -t -A -v ON_ERROR_STOP=1 -c "SELECT COUNT(*) FROM fantasy_world_accounts WHERE firebase_uid = '$uidBLiteral';").Trim()
     if ($LASTEXITCODE -ne 0 -or $conflictAccountCount -ne "0") {
         throw "Failed provisioning transaction left an orphan OCM account mapping."
     }
@@ -265,7 +265,7 @@ try {
         throw "Expected HTTP 401 for an invalid HMAC signature; received $($unauthorized.StatusCode)."
     }
     $uidCLiteral = $uidC.Replace("'", "''")
-    $unauthorizedAccountCount = (& psql @psqlArgs -t -A -v ON_ERROR_STOP=1 -c "SELECT COUNT(*) FROM fantasy_world_accounts WHERE firebase_uid = '$uidCLiteral';").Trim()
+    $unauthorizedAccountCount = (& $psql @psqlArgs -t -A -v ON_ERROR_STOP=1 -c "SELECT COUNT(*) FROM fantasy_world_accounts WHERE firebase_uid = '$uidCLiteral';").Trim()
     if ($LASTEXITCODE -ne 0 -or $unauthorizedAccountCount -ne "0") {
         throw "An invalid HMAC request created an OCM account mapping."
     }
@@ -277,7 +277,7 @@ finally {
         Stop-Process -Id $apiProcess.Id -Force -ErrorAction SilentlyContinue
     }
 
-    if ($testUids.Count -gt 0 -and (Get-Command psql -ErrorAction SilentlyContinue)) {
+    if ($testUids.Count -gt 0 -and $psql -and (Test-Path -LiteralPath $psql)) {
         try {
             $uidList = ($testUids | ForEach-Object { "'" + $_.Replace("'", "''") + "'" }) -join ","
             $cleanupSql = @"
@@ -294,7 +294,7 @@ WHERE id IN (
     WHERE firebase_uid IN ($uidList)
 );
 "@
-            & psql @psqlArgs -v ON_ERROR_STOP=1 -c $cleanupSql
+            & $psql @psqlArgs -v ON_ERROR_STOP=1 -c $cleanupSql
             if ($LASTEXITCODE -ne 0) { Write-Warning "Smoke-test cleanup failed; remove rows for Firebase UIDs: $($testUids -join ', ')" }
         } catch {
             Write-Warning "Smoke-test cleanup failed; remove rows for Firebase UIDs: $($testUids -join ', ')"
