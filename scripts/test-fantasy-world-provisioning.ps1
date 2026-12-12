@@ -16,8 +16,15 @@ if ([string]::IsNullOrWhiteSpace($ConnectionString)) {
 if (-not (Get-Command dotnet -ErrorAction SilentlyContinue)) {
     throw ".NET SDK 10 is required."
 }
-if (-not (Get-Command psql -ErrorAction SilentlyContinue)) {
-    throw "psql is required and must be available on PATH."
+$psqlCommand = Get-Command psql.exe -ErrorAction SilentlyContinue
+if ($psqlCommand) {
+    $psql = $psqlCommand.Source
+} else {
+    $psql = Get-ChildItem "C:\Program Files\PostgreSQL\*\bin\psql.exe" -ErrorAction SilentlyContinue |
+        Select-Object -First 1 -ExpandProperty FullName
+}
+if (-not $psql -or -not (Test-Path -LiteralPath $psql)) {
+    throw "psql.exe was not found. Install PostgreSQL Command Line Tools or add its bin directory to PATH."
 }
 
 $builder = @{}
@@ -137,7 +144,7 @@ try {
     }
 
     Write-Host "Applying integration schema to disposable database '$databaseName'..."
-    & psql @psqlArgs -v ON_ERROR_STOP=1 -f $migration001
+    & $psql @psqlArgs -v ON_ERROR_STOP=1 -f $migration001
     if ($LASTEXITCODE -ne 0) { throw "Migration 001 failed." }
     & psql @psqlArgs -v ON_ERROR_STOP=1 -f $migration002
     if ($LASTEXITCODE -ne 0) { throw "Migration 002 failed." }
